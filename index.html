@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Money Saving App</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; }
+    section { margin-bottom: 30px; }
+    input, button { padding: 8px; margin: 5px 0; width: 100%; }
+    button { cursor: pointer; }
+    #token { word-break: break-all; background: #eee; padding: 10px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+  <h1>Money Saving App</h1>
+
+  <!-- Registration -->
+  <section id="register-section">
+    <h2>Register</h2>
+    <input id="reg-name" placeholder="Name" />
+    <input id="reg-email" placeholder="Email" />
+    <input id="reg-password" type="password" placeholder="Password" />
+    <button onclick="register()">Register</button>
+    <p id="register-result"></p>
+  </section>
+
+  <!-- Login -->
+  <section id="login-section">
+    <h2>Login</h2>
+    <input id="login-email" placeholder="Email" />
+    <input id="login-password" type="password" placeholder="Password" />
+    <button onclick="login()">Login</button>
+    <p id="login-result"></p>
+  </section>
+
+  <!-- After login -->
+  <section id="actions-section" class="hidden">
+    <h2>Welcome!</h2>
+    <button onclick="checkBalance()">Check Balance</button>
+    <p id="balance-result"></p>
+
+    <h3>Deposit Money</h3>
+    <input id="deposit-amount" type="number" placeholder="Amount to deposit" />
+    <button onclick="deposit()">Deposit</button>
+    <p id="deposit-result"></p>
+
+    <h3>Withdraw Money</h3>
+    <input id="withdraw-amount" type="number" placeholder="Amount to withdraw" />
+    <button onclick="withdraw()">Withdraw</button>
+    <p id="withdraw-result"></p>
+
+    <h3>Your Token (keep it safe)</h3>
+    <pre id="token"></pre>
+    <button onclick="logout()">Logout</button>
+  </section>
+
+<script>
+  const apiBase = 'http://127.0.0.1:8000';
+
+  // Save token in localStorage
+  function saveToken(token) {
+    localStorage.setItem('access_token', token);
+    document.getElementById('token').textContent = token;
+  }
+
+  // Get token from localStorage
+  function getToken() {
+    return localStorage.getItem('access_token');
+  }
+
+  // Clear token and reset UI
+  function logout() {
+    localStorage.removeItem('access_token');
+    document.getElementById('actions-section').classList.add('hidden');
+    document.getElementById('login-section').classList.remove('hidden');
+    document.getElementById('register-section').classList.remove('hidden');
+    clearMessages();
+  }
+
+  // Clear all message fields
+  function clearMessages() {
+    ['register-result','login-result','balance-result','deposit-result','withdraw-result'].forEach(id => {
+      document.getElementById(id).textContent = '';
+    });
+  }
+
+  // Register new user
+  async function register() {
+    clearMessages();
+    const name = document.getElementById('reg-name').value;
+    const email = document.getElementById('reg-email').value;
+    const password = document.getElementById('reg-password').value;
+
+    if (!name || !email || !password) {
+      document.getElementById('register-result').textContent = 'Please fill all fields';
+      return;
+    }
+
+    const res = await fetch(`${apiBase}/users/register`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({name, email, password})
+    });
+
+    if (res.ok) {
+      document.getElementById('register-result').textContent = 'Registration successful! You can now login.';
+    } else {
+      const data = await res.json();
+      document.getElementById('register-result').textContent = data.detail || 'Registration failed.';
+    }
+  }
+
+  // Login user and save token
+  async function login() {
+    clearMessages();
+    const email = document.getElementById('login-email').value;
+    const password = document.getElementById('login-password').value;
+
+    if (!email || !password) {
+      document.getElementById('login-result').textContent = 'Please fill all fields';
+      return;
+    }
+
+    // Prepare form data as required by OAuth2PasswordRequestForm
+    const formData = new URLSearchParams();
+    formData.append('username', email);
+    formData.append('password', password);
+
+    const res = await fetch(`${apiBase}/users/login`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/x-www-form-urlencoded'},
+      body: formData
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      saveToken(data.access_token);
+
+      document.getElementById('login-result').textContent = 'Login successful!';
+      document.getElementById('login-section').classList.add('hidden');
+      document.getElementById('register-section').classList.add('hidden');
+      document.getElementById('actions-section').classList.remove('hidden');
+    } else {
+      const data = await res.json();
+      document.getElementById('login-result').textContent = data.detail || 'Login failed.';
+    }
+  }
+
+  // Check wallet balance
+  async function checkBalance() {
+    clearMessages();
+    const token = getToken();
+    if (!token) return;
+
+    const res = await fetch(`${apiBase}/wallet/balance`, {
+      headers: {Authorization: `Bearer ${token}`}
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('balance-result').textContent = `Balance: ${data.balance}`;
+    } else {
+      document.getElementById('balance-result').textContent = 'Failed to get balance.';
+    }
+  }
+
+  // Deposit money
+  async function deposit() {
+    clearMessages();
+    const token = getToken();
+    const amount = parseFloat(document.getElementById('deposit-amount').value);
+
+    if (!amount || amount <= 0) {
+      document.getElementById('deposit-result').textContent = 'Enter a valid amount.';
+      return;
+    }
+
+    const res = await fetch(`${apiBase}/transactions/deposit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({amount})
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('deposit-result').textContent = data.message;
+      checkBalance();
+    } else {
+      document.getElementById('deposit-result').textContent = 'Deposit failed.';
+    }
+  }
+
+  // Withdraw money
+  async function withdraw() {
+    clearMessages();
+    const token = getToken();
+    const amount = parseFloat(document.getElementById('withdraw-amount').value);
+
+    if (!amount || amount <= 0) {
+      document.getElementById('withdraw-result').textContent = 'Enter a valid amount.';
+      return;
+    }
+
+    const res = await fetch(`${apiBase}/transactions/withdraw`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({amount})
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('withdraw-result').textContent = data.message;
+      checkBalance();
+    } else {
+      const data = await res.json();
+      document.getElementById('withdraw-result').textContent = data.detail || 'Withdraw failed.';
+    }
+  }
+
+  // On page load, check if token exists and show actions
+  window.onload = () => {
+    if(getToken()) {
+      document.getElementById('login-section').classList.add('hidden');
+      document.getElementById('register-section').classList.add('hidden');
+      document.getElementById('actions-section').classList.remove('hidden');
+      checkBalance();
+    }
+  }
+</script>
+</body>
+</html>
